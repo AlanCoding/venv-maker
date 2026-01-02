@@ -1,7 +1,4 @@
 repo: django-ansible-base
-requirements:
-  - django-ansible-base/requirements/requirements_dev.txt
-  - django-ansible-base/requirements/requirements_all.txt
 extras:
   - authentication
   - rest-filters

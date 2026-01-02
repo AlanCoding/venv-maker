@@ -5,11 +5,13 @@ VENVS_DIR ?= $(HOME)/venvs
 PYTHON_VERSION ?= python3.11
 CONFIG_DIR ?= config
 PROJECTS_DIR ?= $(CONFIG_DIR)/projects
+DEPENDENCIES_DIR ?= $(CONFIG_DIR)/dependencies
 
 export REPO_ROOT
 export VENVS_DIR
 export CONFIG_DIR
 export PROJECTS_DIR
+export DEPENDENCIES_DIR
 export PYTHON ?= $(PYTHON_VERSION)
 
 PROJECTS := $(shell ./scripts/list_projects.sh)

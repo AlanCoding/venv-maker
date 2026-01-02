@@ -4,38 +4,50 @@ set -euo pipefail
 
 CONFIG_DIR="${CONFIG_DIR:-config}"
 PROJECTS_DIR="${PROJECTS_DIR:-$CONFIG_DIR/projects}"
+DEPENDENCIES_DIR="${DEPENDENCIES_DIR:-$CONFIG_DIR/dependencies}"
 
 command -v yq >/dev/null 2>&1 || { echo "yq is required for validation" >&2; exit 1; }
 
 [[ -d "$PROJECTS_DIR" ]] || { echo "Missing projects directory: $PROJECTS_DIR" >&2; exit 1; }
 
-shopt -s nullglob
-project_files=("$PROJECTS_DIR"/*.yml)
-shopt -u nullglob
+load_files() {
+  local dir="$1"
+  local -n target_map="$2"
+  [[ -d "$dir" ]] || return
+  shopt -s nullglob
+  for file in "$dir"/*.yml; do
+    local project
+    project="$(basename "$file" .yml)"
+    if [[ -n "${ALL_FILE_MAP[$project]+x}" ]]; then
+      echo "Duplicate definition for '$project': $file" >&2
+      has_error=1
+      continue
+    fi
+    ALL_FILE_MAP["$project"]="$file"
+    target_map["$project"]="$file"
+  done
+  shopt -u nullglob
+}
 
-if [[ ${#project_files[@]} -eq 0 ]]; then
+declare -A PROJECT_FILE_MAP
+declare -A DEPENDENCY_FILE_MAP
+declare -A ALL_FILE_MAP
+has_error=0
+
+load_files "$PROJECTS_DIR" PROJECT_FILE_MAP
+load_files "$DEPENDENCIES_DIR" DEPENDENCY_FILE_MAP
+
+if [[ ${#PROJECT_FILE_MAP[@]} -eq 0 ]]; then
   echo "No project definitions found in $PROJECTS_DIR" >&2
   exit 1
 fi
 
-declare -A PROJECT_FILE_MAP
-has_error=0
-
-for file in "${project_files[@]}"; do
-  project="$(basename "$file" .yml)"
-  if [[ -n "${PROJECT_FILE_MAP[$project]+x}" ]]; then
-    echo "Duplicate project definition for '$project': $file" >&2
-    has_error=1
-    continue
-  fi
-
-  repo="$(yq -r '.repo // ""' "$file")"
+for key in "${!ALL_FILE_MAP[@]}"; do
+  repo="$(yq -r '.repo // ""' "${ALL_FILE_MAP[$key]}")"
   if [[ -z "$repo" || "$repo" == "null" ]]; then
-    echo "Project '$project' is missing a repo value ($file)" >&2
+    echo "'$key' is missing a repo value (${ALL_FILE_MAP[$key]})" >&2
     has_error=1
   fi
-
-  PROJECT_FILE_MAP["$project"]="$file"
 done
 
 validate_dependencies() {
@@ -50,7 +62,7 @@ validate_dependencies() {
       has_error=1
       continue
     fi
-    if [[ -z "${PROJECT_FILE_MAP[$dep]+x}" ]]; then
+    if [[ -z "${ALL_FILE_MAP[$dep]+x}" ]]; then
       echo "Project '$project' references unknown $dep_type dependency '$dep'" >&2
       has_error=1
     fi

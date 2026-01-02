@@ -9,12 +9,13 @@ Usage: create_project_venv.sh <project>
 Creates or recreates a virtual environment for the requested project based on config/projects/*.yml.
 
 Environment variables:
-  CONFIG_DIR    Directory containing configuration files (default: config)
-  PROJECTS_DIR  Override the directory containing project YAML files
-  REPO_ROOT     Directory that contains all repositories (default: $HOME/repos)
-  VENVS_DIR     Directory that will store the created virtual environments (default: $HOME/venvs)
-  PYTHON        Python executable used for venv creation (default: python3)
-  PIP_QUIET     Set to 0 for verbose pip output (default: 1)
+  CONFIG_DIR        Directory containing configuration files (default: config)
+  PROJECTS_DIR      Override the directory containing project YAML files
+  DEPENDENCIES_DIR  Directory containing dependency-only YAML files
+  REPO_ROOT         Directory that contains all repositories (default: $HOME/repos)
+  VENVS_DIR         Directory that will store the created virtual environments (default: $HOME/venvs)
+  PYTHON            Python executable used for venv creation (default: python3)
+  PIP_QUIET         Set to 0 for verbose pip output (default: 1)
 EOF
 }
 
@@ -28,6 +29,7 @@ command -v yq >/dev/null 2>&1 || { echo "yq is required to parse project definit
 PROJECT_KEY="$1"
 CONFIG_DIR="${CONFIG_DIR:-config}"
 PROJECTS_DIR="${PROJECTS_DIR:-$CONFIG_DIR/projects}"
+DEPENDENCIES_DIR="${DEPENDENCIES_DIR:-$CONFIG_DIR/dependencies}"
 REPO_ROOT="${REPO_ROOT:-$HOME/repos}"
 VENVS_DIR="${VENVS_DIR:-$HOME/venvs}"
 PYTHON="${PYTHON:-python3}"
@@ -36,16 +38,37 @@ PIP_QUIET="${PIP_QUIET:-1}"
 [[ -d "$PROJECTS_DIR" ]] || { echo "Missing projects directory: $PROJECTS_DIR" >&2; exit 1; }
 
 declare -A PROJECT_FILE_MAP
+declare -A DEPENDENCY_FILE_MAP
+declare -A CONFIG_FILE_MAP
 
-shopt -s nullglob
-for file in "$PROJECTS_DIR"/*.yml; do
-  project="$(basename "$file" .yml)"
-  PROJECT_FILE_MAP["$project"]="$file"
-done
-shopt -u nullglob
+load_configs() {
+  local dir="$1"
+  local target_map="$2"
+  local -n ref="$target_map"
+  [[ -d "$dir" ]] || return
+  shopt -s nullglob
+  for file in "$dir"/*.yml; do
+    local project
+    project="$(basename "$file" .yml)"
+    if [[ -n "${CONFIG_FILE_MAP[$project]+x}" ]]; then
+      echo "Duplicate definition for '$project' in $file" >&2
+      exit 1
+    fi
+    CONFIG_FILE_MAP["$project"]="$file"
+    ref["$project"]="$file"
+  done
+  shopt -u nullglob
+}
+
+load_configs "$PROJECTS_DIR" PROJECT_FILE_MAP
+load_configs "$DEPENDENCIES_DIR" DEPENDENCY_FILE_MAP
 
 if [[ -z "${PROJECT_FILE_MAP[$PROJECT_KEY]+x}" ]]; then
-  echo "Unknown project: $PROJECT_KEY" >&2
+  if [[ -n "${CONFIG_FILE_MAP[$PROJECT_KEY]+x}" ]]; then
+    echo "'$PROJECT_KEY' is defined as a dependency-only entry; it cannot be targeted directly" >&2
+  else
+    echo "Unknown project: $PROJECT_KEY" >&2
+  fi
   echo "Available projects:" >&2
   mapfile -t sorted_keys < <(printf "%s\n" "${!PROJECT_FILE_MAP[@]}" | sort)
   for key in "${sorted_keys[@]}"; do
@@ -58,14 +81,14 @@ project_file="${PROJECT_FILE_MAP[$PROJECT_KEY]}"
 
 get_repo() {
   local key="$1"
-  local file="${PROJECT_FILE_MAP[$key]-}"
+  local file="${CONFIG_FILE_MAP[$key]-}"
   [[ -n "$file" ]] || { echo "Unknown project referenced: $key" >&2; exit 1; }
   yq -r '.repo // ""' "$file"
 }
 
 get_extras() {
   local key="$1"
-  local file="${PROJECT_FILE_MAP[$key]-}"
+  local file="${CONFIG_FILE_MAP[$key]-}"
   yq -r '(.extras // []) | join(",")' "$file"
 }
 

@@ -1,7 +1,0 @@
-repo: awx-plugins
-requirements: []
-extras:
-  - credentials-github-app
-dependencies:
-  required:
-    - awx_plugins_interfaces

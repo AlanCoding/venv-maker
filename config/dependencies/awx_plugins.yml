@@ -1,0 +1,3 @@
+repo: awx-plugins
+extras:
+  - credentials-github-app

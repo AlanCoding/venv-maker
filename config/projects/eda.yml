@@ -3,4 +3,4 @@ requirements: []
 extras: []
 dependencies:
   required:
-    - runner
+    - ansible-runner
