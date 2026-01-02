@@ -3,11 +3,13 @@ SHELL := /usr/bin/env bash
 REPO_ROOT ?= $(HOME)/repos
 VENVS_DIR ?= $(HOME)/venvs
 PYTHON_VERSION ?= python3.11
-CONFIG_FILE ?= config/projects.tsv
+CONFIG_DIR ?= config
+PROJECTS_DIR ?= $(CONFIG_DIR)/projects
 
 export REPO_ROOT
 export VENVS_DIR
-export CONFIG_FILE
+export CONFIG_DIR
+export PROJECTS_DIR
 export PYTHON ?= $(PYTHON_VERSION)
 
 PROJECTS := $(shell ./scripts/list_projects.sh)

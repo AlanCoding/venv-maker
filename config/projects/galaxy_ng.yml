@@ -1,0 +1,4 @@
+repo: galaxy_ng
+requirements:
+  - galaxy_ng/unittest_requirements.txt
+extras: []

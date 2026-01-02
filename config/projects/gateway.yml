@@ -1,0 +1,4 @@
+repo: aap-gateway
+requirements:
+  - aap-gateway/requirements/requirements.txt
+extras: []

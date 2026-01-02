@@ -6,10 +6,11 @@ usage() {
   cat <<'EOF'
 Usage: create_project_venv.sh <project>
 
-Creates or recreates a virtual environment for the requested project based on config/projects.tsv.
+Creates or recreates a virtual environment for the requested project based on config/projects/*.yml.
 
 Environment variables:
-  CONFIG_FILE   Path to the project table (default: config/projects.tsv)
+  CONFIG_DIR    Directory containing configuration files (default: config)
+  PROJECTS_DIR  Override the directory containing project YAML files
   REPO_ROOT     Directory that contains all repositories (default: $HOME/repos)
   VENVS_DIR     Directory that will store the created virtual environments (default: $HOME/venvs)
   PYTHON        Python executable used for venv creation (default: python3)
@@ -17,75 +18,63 @@ Environment variables:
 EOF
 }
 
-trim() {
-  local value="${1-}"
-  value="${value#"${value%%[![:space:]]*}"}"
-  value="${value%"${value##*[![:space:]]}"}"
-  printf '%s' "$value"
-}
-
 if [[ $# -ne 1 ]]; then
   usage
   exit 1
 fi
 
+command -v yq >/dev/null 2>&1 || { echo "yq is required to parse project definitions" >&2; exit 1; }
+
 PROJECT_KEY="$1"
-CONFIG_FILE="${CONFIG_FILE:-config/projects.tsv}"
+CONFIG_DIR="${CONFIG_DIR:-config}"
+PROJECTS_DIR="${PROJECTS_DIR:-$CONFIG_DIR/projects}"
 REPO_ROOT="${REPO_ROOT:-$HOME/repos}"
 VENVS_DIR="${VENVS_DIR:-$HOME/venvs}"
 PYTHON="${PYTHON:-python3}"
 PIP_QUIET="${PIP_QUIET:-1}"
 
-[[ -f "$CONFIG_FILE" ]] || { echo "Missing config file: $CONFIG_FILE" >&2; exit 1; }
+[[ -d "$PROJECTS_DIR" ]] || { echo "Missing projects directory: $PROJECTS_DIR" >&2; exit 1; }
 
-declare -A REPO_MAP
-declare -A REQUIREMENTS_MAP
-declare -A EXTRAS_MAP
-declare -A DEPENDENCY_MAP
+declare -A PROJECT_FILE_MAP
 
-while IFS='|' read -r col1 col2 col3 col4 col5 _; do
-  combined="${col1-}${col2-}${col3-}${col4-}${col5-}"
-  if [[ -z "$(trim "${combined-}")" ]]; then
-    continue
-  fi
+shopt -s nullglob
+for file in "$PROJECTS_DIR"/*.yml; do
+  project="$(basename "$file" .yml)"
+  PROJECT_FILE_MAP["$project"]="$file"
+done
+shopt -u nullglob
 
-  project="$(trim "${col1-}")"
-  [[ -z "$project" ]] && continue
-  if [[ "${project:0:1}" == "#" ]]; then
-    continue
-  fi
-
-  repo="$(trim "${col2-}")"
-  requirements="$(trim "${col3-}")"
-  extras="$(trim "${col4-}")"
-  deps="$(trim "${col5-}")"
-
-  extras="${extras//[[:space:]]/}"
-  deps="${deps//[[:space:]]/}"
-
-  if [[ -n "${REPO_MAP[$project]+x}" ]]; then
-    echo "Duplicate project entry: $project" >&2
-    exit 1
-  fi
-
-  REPO_MAP["$project"]="$repo"
-  REQUIREMENTS_MAP["$project"]="$requirements"
-  EXTRAS_MAP["$project"]="$extras"
-  DEPENDENCY_MAP["$project"]="$deps"
-done < "$CONFIG_FILE"
-
-if [[ -z "${REPO_MAP[$PROJECT_KEY]+x}" ]]; then
+if [[ -z "${PROJECT_FILE_MAP[$PROJECT_KEY]+x}" ]]; then
   echo "Unknown project: $PROJECT_KEY" >&2
   echo "Available projects:" >&2
-  mapfile -t sorted_keys < <(printf "%s\n" "${!REPO_MAP[@]}" | sort)
+  mapfile -t sorted_keys < <(printf "%s\n" "${!PROJECT_FILE_MAP[@]}" | sort)
   for key in "${sorted_keys[@]}"; do
     echo "  - $key" >&2
   done
   exit 1
 fi
 
-main_repo="${REPO_MAP[$PROJECT_KEY]}"
-[[ -n "$main_repo" ]] || { echo "Project '$PROJECT_KEY' has no repo configured" >&2; exit 1; }
+project_file="${PROJECT_FILE_MAP[$PROJECT_KEY]}"
+
+get_repo() {
+  local key="$1"
+  local file="${PROJECT_FILE_MAP[$key]-}"
+  [[ -n "$file" ]] || { echo "Unknown project referenced: $key" >&2; exit 1; }
+  yq -r '.repo // ""' "$file"
+}
+
+get_extras() {
+  local key="$1"
+  local file="${PROJECT_FILE_MAP[$key]-}"
+  yq -r '(.extras // []) | join(",")' "$file"
+}
+
+readarray -t REQUIREMENTS < <(yq -r '.requirements[]? | select(. != null)' "$project_file") || true
+readarray -t REQUIRED_DEPS < <(yq -r '.dependencies.required[]? | select(. != null)' "$project_file") || true
+readarray -t OPTIONAL_DEPS < <(yq -r '.dependencies.optional[]? | select(. != null)' "$project_file") || true
+
+main_repo="$(get_repo "$PROJECT_KEY")"
+[[ -n "$main_repo" && "$main_repo" != "null" ]] || { echo "Project '$PROJECT_KEY' has no repo configured" >&2; exit 1; }
 
 PROJECT_PATH="$REPO_ROOT/$main_repo"
 [[ -d "$PROJECT_PATH" ]] || { echo "Missing repository directory: $PROJECT_PATH" >&2; exit 1; }
@@ -105,38 +94,47 @@ if [[ "$PIP_QUIET" == "1" ]]; then
   PIP_INSTALL_CMD+=(--quiet --disable-pip-version-check)
 fi
 
-install_requirements() {
-  local csv="$1"
-  [[ -z "$csv" ]] && return
-  IFS=',' read -r -a requirement_files <<< "$csv"
+if [[ ${#REQUIREMENTS[@]} -gt 0 ]]; then
   echo "Installing requirement files for '$PROJECT_KEY'"
-  for entry in "${requirement_files[@]}"; do
-    req_file="$(trim "$entry")"
-    [[ -z "$req_file" ]] && continue
-    full_path="$REPO_ROOT/$req_file"
+  for req in "${REQUIREMENTS[@]}"; do
+    [[ -z "$req" ]] && continue
+    full_path="$REPO_ROOT/$req"
     [[ -f "$full_path" ]] || { echo "Missing requirements file: $full_path" >&2; exit 1; }
     echo "  - $full_path"
     "${PIP_INSTALL_CMD[@]}" -r "$full_path"
   done
-}
+else
+  echo "No extra requirement files listed for '$PROJECT_KEY'"
+fi
 
 declare -A INSTALLED_EDITABLES
 
 install_editable_repo() {
   local key="$1"
   local label="$2"
-  local repo="${REPO_MAP[$key]-}"
-  [[ -n "$repo" ]] || { echo "Unknown dependency '$key' listed for $PROJECT_KEY" >&2; exit 1; }
+  local mode="${3:-required}"
+  local repo extras repo_path target
+
+  repo="$(get_repo "$key")"
+  [[ -n "$repo" && "$repo" != "null" ]] || { echo "Project '$key' lacks a repo value" >&2; exit 1; }
+
+  repo_path="$REPO_ROOT/$repo"
+  if [[ "$mode" == "optional" && ! -d "$repo_path" ]]; then
+    echo "Skipping optional dependency '$key' (missing $repo_path)"
+    return
+  fi
+
+  [[ -d "$repo_path" ]] || { echo "Missing repository directory for $label '$key': $repo_path" >&2; exit 1; }
+
   if [[ -n "${INSTALLED_EDITABLES[$key]+x}" ]]; then
     echo "Skipping already-installed $label '$key'"
     return
   fi
 
-  local extras="${EXTRAS_MAP[$key]-}"
-  local repo_path="$REPO_ROOT/$repo"
-  [[ -d "$repo_path" ]] || { echo "Missing repository directory for $label '$key': $repo_path" >&2; exit 1; }
+  extras="$(get_extras "$key")"
+  extras="${extras//[[:space:]]/}"
 
-  local target="$repo_path"
+  target="$repo_path"
   if [[ -n "$extras" ]]; then
     target="$repo_path[$extras]"
   fi
@@ -146,31 +144,35 @@ install_editable_repo() {
   INSTALLED_EDITABLES["$key"]=1
 }
 
-requirements="${REQUIREMENTS_MAP[$PROJECT_KEY]-}"
-if [[ -n "$requirements" ]]; then
-  install_requirements "$requirements"
-else
-  echo "No extra requirement files listed for '$PROJECT_KEY'"
-fi
-
-deps="${DEPENDENCY_MAP[$PROJECT_KEY]-}"
-if [[ -n "$deps" ]]; then
-  echo "Installing editable dependencies for '$PROJECT_KEY': $deps"
-  IFS=',' read -r -a dep_keys <<< "$deps"
-  for dep in "${dep_keys[@]}"; do
-    dep_key="$(trim "$dep")"
-    [[ -z "$dep_key" ]] && continue
-    if [[ "$dep_key" == "$PROJECT_KEY" ]]; then
+if [[ ${#REQUIRED_DEPS[@]} -gt 0 ]]; then
+  echo "Installing required editable dependencies for '$PROJECT_KEY'"
+  for dep in "${REQUIRED_DEPS[@]}"; do
+    [[ -z "$dep" ]] && continue
+    if [[ "$dep" == "$PROJECT_KEY" ]]; then
       echo "Project '$PROJECT_KEY' cannot depend on itself" >&2
       exit 1
     fi
-    install_editable_repo "$dep_key" "dependency"
+    install_editable_repo "$dep" "dependency" "required"
   done
 else
-  echo "No editable dependencies listed for '$PROJECT_KEY'"
+  echo "No required editable dependencies listed for '$PROJECT_KEY'"
 fi
 
-install_editable_repo "$PROJECT_KEY" "project"
+if [[ ${#OPTIONAL_DEPS[@]} -gt 0 ]]; then
+  echo "Installing optional editable dependencies for '$PROJECT_KEY' (if present)"
+  for dep in "${OPTIONAL_DEPS[@]}"; do
+    [[ -z "$dep" ]] && continue
+    if [[ "$dep" == "$PROJECT_KEY" ]]; then
+      echo "Project '$PROJECT_KEY' cannot depend on itself (optional dependency)" >&2
+      exit 1
+    fi
+    install_editable_repo "$dep" "optional dependency" "optional"
+  done
+else
+  echo "No optional editable dependencies listed for '$PROJECT_KEY'"
+fi
+
+install_editable_repo "$PROJECT_KEY" "project" "required"
 
 echo "Virtual environment ready: $VENV_PATH"
 echo "Activate with: source \"$VENV_PATH/bin/activate\""

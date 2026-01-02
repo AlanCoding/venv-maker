@@ -1,0 +1,13 @@
+repo: django-ansible-base
+requirements:
+  - django-ansible-base/requirements/requirements_dev.txt
+  - django-ansible-base/requirements/requirements_all.txt
+extras:
+  - authentication
+  - rest-filters
+  - jwt_consumer
+  - resource-registry
+  - rbac
+  - feature-flags
+  - api-documentation
+  - oauth2-provider

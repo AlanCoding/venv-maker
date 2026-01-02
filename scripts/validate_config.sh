@@ -2,91 +2,68 @@
 
 set -euo pipefail
 
-CONFIG_FILE="${CONFIG_FILE:-config/projects.tsv}"
+CONFIG_DIR="${CONFIG_DIR:-config}"
+PROJECTS_DIR="${PROJECTS_DIR:-$CONFIG_DIR/projects}"
 
-trim() {
-  local value="${1-}"
-  value="${value#"${value%%[![:space:]]*}"}"
-  value="${value%"${value##*[![:space:]]}"}"
-  printf '%s' "$value"
-}
+command -v yq >/dev/null 2>&1 || { echo "yq is required for validation" >&2; exit 1; }
 
-[[ -f "$CONFIG_FILE" ]] || { echo "Missing config file: $CONFIG_FILE" >&2; exit 1; }
+[[ -d "$PROJECTS_DIR" ]] || { echo "Missing projects directory: $PROJECTS_DIR" >&2; exit 1; }
 
-declare -A SEEN_PROJECTS
-declare -A DEPENDENCIES
-PROJECT_ORDER=()
+shopt -s nullglob
+project_files=("$PROJECTS_DIR"/*.yml)
+shopt -u nullglob
 
-line_number=0
+if [[ ${#project_files[@]} -eq 0 ]]; then
+  echo "No project definitions found in $PROJECTS_DIR" >&2
+  exit 1
+fi
+
+declare -A PROJECT_FILE_MAP
 has_error=0
 
-while IFS='|' read -r col1 col2 col3 col4 col5 _; do
-  ((line_number+=1))
-  combined="${col1-}${col2-}${col3-}${col4-}${col5-}"
-  if [[ -z "$(trim "${combined-}")" ]]; then
-    continue
-  fi
-
-  project="$(trim "${col1-}")"
-  if [[ -z "$project" ]]; then
-    echo "Line $line_number: Missing project key" >&2
+for file in "${project_files[@]}"; do
+  project="$(basename "$file" .yml)"
+  if [[ -n "${PROJECT_FILE_MAP[$project]+x}" ]]; then
+    echo "Duplicate project definition for '$project': $file" >&2
     has_error=1
     continue
   fi
 
-  if [[ "${project:0:1}" == "#" ]]; then
-    continue
-  fi
-
-  repo="$(trim "${col2-}")"
-  requirements="$(trim "${col3-}")"
-  extras="$(trim "${col4-}")"
-  deps="$(trim "${col5-}")"
-
-  extras="${extras//[[:space:]]/}"
-  deps="${deps//[[:space:]]/}"
-
-  if [[ -n "${SEEN_PROJECTS[$project]+x}" ]]; then
-    echo "Line $line_number: Duplicate project key '$project'" >&2
-    has_error=1
-  else
-    SEEN_PROJECTS["$project"]=1
-    PROJECT_ORDER+=("$project")
-  fi
-
-  if [[ -z "$repo" ]]; then
-    echo "Line $line_number: Project '$project' missing repo column" >&2
+  repo="$(yq -r '.repo // ""' "$file")"
+  if [[ -z "$repo" || "$repo" == "null" ]]; then
+    echo "Project '$project' is missing a repo value ($file)" >&2
     has_error=1
   fi
 
-  if [[ "$requirements" == *,,* ]]; then
-    : # allow consecutive commas
-  fi
+  PROJECT_FILE_MAP["$project"]="$file"
+done
 
-  DEPENDENCIES["$project"]="$deps"
-done < "$CONFIG_FILE"
-
-for project in "${PROJECT_ORDER[@]}"; do
-  deps="${DEPENDENCIES[$project]-}"
-  [[ -z "$deps" ]] && continue
-  IFS=',' read -r -a dep_list <<< "$deps"
-  for dep in "${dep_list[@]}"; do
-    dep_key="$(trim "$dep")"
-    [[ -z "$dep_key" ]] && continue
-    if [[ "$dep_key" == "$project" ]]; then
-      echo "Project '$project' cannot depend on itself" >&2
+validate_dependencies() {
+  local project="$1"
+  local dep_type="$2"
+  local deps=()
+  mapfile -t deps < <(yq -r ".dependencies.$dep_type[]? | select(. != null)" "${PROJECT_FILE_MAP[$project]}") || true
+  for dep in "${deps[@]}"; do
+    [[ -z "$dep" ]] && continue
+    if [[ "$dep" == "$project" ]]; then
+      echo "Project '$project' cannot depend on itself ($dep_type dependency)" >&2
       has_error=1
       continue
     fi
-    if [[ -z "${SEEN_PROJECTS[$dep_key]+x}" ]]; then
-      echo "Project '$project' references unknown dependency '$dep_key'" >&2
+    if [[ -z "${PROJECT_FILE_MAP[$dep]+x}" ]]; then
+      echo "Project '$project' references unknown $dep_type dependency '$dep'" >&2
       has_error=1
     fi
   done
+}
+
+for project in "${!PROJECT_FILE_MAP[@]}"; do
+  validate_dependencies "$project" "required"
+  validate_dependencies "$project" "optional"
 done
 
 if [[ "$has_error" -eq 1 ]]; then
   exit 1
 fi
 
-echo "Config looks good ($CONFIG_FILE)"
+echo "Config looks good ($PROJECTS_DIR)"

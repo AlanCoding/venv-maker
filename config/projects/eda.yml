@@ -1,0 +1,6 @@
+repo: eda-server
+requirements: []
+extras: []
+dependencies:
+  required:
+    - runner

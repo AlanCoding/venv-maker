@@ -1,0 +1,4 @@
+repo: dispatcherd
+requirements:
+  - dispatcherd/requirements_dev.txt
+extras: []

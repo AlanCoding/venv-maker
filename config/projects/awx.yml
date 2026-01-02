@@ -1,0 +1,14 @@
+repo: awx
+requirements:
+  - awx/requirements/requirements.txt
+  - awx/requirements/requirements_dev.txt
+  - awx/requirements/requirements_git.txt
+extras: []
+dependencies:
+  required:
+    - dab
+    - runner
+  optional:
+    - awx_plugins
+    - awx_plugins_interfaces
+    - dispatcherd

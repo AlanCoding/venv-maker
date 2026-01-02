@@ -2,19 +2,19 @@
 
 set -euo pipefail
 
-CONFIG_FILE="${CONFIG_FILE:-config/projects.tsv}"
+CONFIG_DIR="${CONFIG_DIR:-config}"
+PROJECTS_DIR="${PROJECTS_DIR:-$CONFIG_DIR/projects}"
 
-[[ -f "$CONFIG_FILE" ]] || exit 0
+[[ -d "$PROJECTS_DIR" ]] || exit 0
 
-awk -F'|' '
-  /^\s*#/ { next }
-  NF == 0 { next }
-  {
-    key=$1
-    sub(/^[[:space:]]+/, "", key)
-    sub(/[[:space:]]+$/, "", key)
-    if (key != "") {
-      print key
-    }
-  }
-' "$CONFIG_FILE"
+shopt -s nullglob
+projects=()
+for file in "$PROJECTS_DIR"/*.yml; do
+  [[ -e "$file" ]] || continue
+  project="$(basename "$file" .yml)"
+  projects+=("$project")
+done
+
+if [[ ${#projects[@]} -gt 0 ]]; then
+  printf "%s\n" "${projects[@]}" | sort
+fi

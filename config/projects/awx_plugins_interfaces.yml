@@ -1,0 +1,4 @@
+repo: awx_plugins.interfaces
+requirements:
+  - awx_plugins.interfaces/dependencies/direct/py.in
+extras: []
