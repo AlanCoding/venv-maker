@@ -22,7 +22,7 @@ Key knobs (set as environment variables when running `make` or the scripts direc
 | `REPO_ROOT`  | Directory that already contains your repos    | `$HOME/repos`    |
 | `VENVS_DIR`  | Where venvs are created                       | `$HOME/venvs`    |
 | `CONFIG_FILE`| Path to the project table                     | `config/projects.tsv` |
-| `PYTHON`     | Python executable used for `python -m venv`   | `python3`        |
+| `PYTHON`     | Python executable used for `python -m venv`   | `PYTHON_VERSION` (default `python3.11`) |
 | `PIP_QUIET`  | Set to `0` for louder pip output              | `1`              |
 
 ## Project table
@@ -64,7 +64,7 @@ To add or edit a row:
 
 ## Implementation details
 
-- `scripts/create_project_venv.sh` contains the core logic: create a clean venv, install requirement files, install editable dependencies listed in the table, then install the selected repo editable (with extras if configured). It intentionally avoids shared-environment hacks such as dependency sanitization or temporary builder venvs.
+- `scripts/create_project_venv.sh` contains the core logic: create a clean venv, install requirement files, install editable dependencies listed in the table, then install the selected repo editable (with extras if configured). It intentionally avoids shared-environment hacks such as dependency sanitization or temporary builder venvs. It uses the `PYTHON` environment variable, which defaults to `PYTHON_VERSION` exported by the Makefile (`python3.11` unless overridden).
 - `scripts/list_projects.sh` powers the `make` targets by printing every project key in the table.
 - `scripts/validate_config.sh` performs lightweight validation to catch typos and duplicate entries.
 - The `Makefile` automatically exports `REPO_ROOT`, `VENVS_DIR`, and `CONFIG_FILE`, so all tooling shares the same settings. Add `PYTHON=python3.11` or `VENVS_DIR=$HOME/custom` in front of `make` if you need custom values.

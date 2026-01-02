@@ -2,11 +2,13 @@ SHELL := /usr/bin/env bash
 
 REPO_ROOT ?= $(HOME)/repos
 VENVS_DIR ?= $(HOME)/venvs
+PYTHON_VERSION ?= python3.11
 CONFIG_FILE ?= config/projects.tsv
 
 export REPO_ROOT
 export VENVS_DIR
 export CONFIG_FILE
+export PYTHON ?= $(PYTHON_VERSION)
 
 PROJECTS := $(shell ./scripts/list_projects.sh)
 SCRIPT := ./scripts/create_project_venv.sh
@@ -49,4 +51,5 @@ help:
 	 echo "make <project>      # Recreate a single project environment (e.g. make awx)"; \
 	 echo "make list           # Show available projects"; \
 	 echo "make lint           # Run config validation and shellcheck"; \
-	 echo "make clean          # Remove all managed virtual environments";
+	 echo "make clean          # Remove all managed virtual environments"; \
+	 echo "PYTHON_VERSION=X make awx  # Override the default python for all targets";
