@@ -71,4 +71,4 @@ To add or edit a row:
 
 ## CI
 
-GitHub Actions run `make lint` to ensure future changes keep the configuration sane and the bash scripts shellcheck-clean.
+GitHub Actions run `make lint` to ensure the configuration stays consistent.
