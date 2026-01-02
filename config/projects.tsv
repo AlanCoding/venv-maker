@@ -1,0 +1,13 @@
+# project|repo|requirement_files (comma separated)|extras (comma separated)|dependencies (comma separated project keys)
+awx|awx|awx/requirements/requirements.txt,awx/requirements/requirements_dev.txt,awx/requirements/requirements_git.txt||dab,runner,awx_plugins,awx_plugins_interfaces
+tower|tower|tower/requirements/requirements.txt,tower/requirements/requirements_dev.txt||dab,runner,awx_plugins,awx_plugins_interfaces
+eda|eda-server|||runner
+gateway|aap-gateway|aap-gateway/requirements/requirements.txt||
+dab|django-ansible-base|django-ansible-base/requirements/requirements_dev.txt,django-ansible-base/requirements/requirements_all.txt|authentication,rest-filters,jwt_consumer,resource-registry,rbac,feature-flags,api-documentation,oauth2-provider|
+runner|ansible-runner|||
+awx_plugins|awx-plugins||credentials-github-app|awx_plugins_interfaces
+awx_plugins_interfaces|awx_plugins.interfaces|awx_plugins.interfaces/dependencies/direct/py.in||
+dispatcherd|dispatcherd|dispatcherd/requirements_dev.txt||
+galaxy_ng|galaxy_ng|galaxy_ng/unittest_requirements.txt||
+atf_sdk|atf-sdk|||
+aap_testing_framework|aap-testing-framework|||
