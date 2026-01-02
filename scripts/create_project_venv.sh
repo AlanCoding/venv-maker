@@ -93,8 +93,7 @@ get_extras() {
 }
 
 readarray -t REQUIREMENTS < <(yq -r '.requirements[]? | select(. != null)' "$project_file") || true
-readarray -t REQUIRED_DEPS < <(yq -r '.dependencies.required[]? | select(. != null)' "$project_file") || true
-readarray -t OPTIONAL_DEPS < <(yq -r '.dependencies.optional[]? | select(. != null)' "$project_file") || true
+readarray -t ALL_DEPS < <(yq -r '.dependencies[]? | select(. != null)' "$project_file") || true
 
 main_repo="$(get_repo "$PROJECT_KEY")"
 [[ -n "$main_repo" && "$main_repo" != "null" ]] || { echo "Project '$PROJECT_KEY' has no repo configured" >&2; exit 1; }
@@ -135,15 +134,14 @@ declare -A INSTALLED_EDITABLES
 install_editable_repo() {
   local key="$1"
   local label="$2"
-  local mode="${3:-required}"
   local repo extras repo_path target
 
   repo="$(get_repo "$key")"
   [[ -n "$repo" && "$repo" != "null" ]] || { echo "Project '$key' lacks a repo value" >&2; exit 1; }
 
   repo_path="$REPO_ROOT/$repo"
-  if [[ "$mode" == "optional" && ! -d "$repo_path" ]]; then
-    echo "Skipping optional dependency '$key' (missing $repo_path)"
+  if [[ ! -d "$repo_path" ]]; then
+    echo "Skipping '$key' (missing $repo_path)"
     return
   fi
 
@@ -167,35 +165,33 @@ install_editable_repo() {
   INSTALLED_EDITABLES["$key"]=1
 }
 
-if [[ ${#REQUIRED_DEPS[@]} -gt 0 ]]; then
-  echo "Installing required editable dependencies for '$PROJECT_KEY'"
-  for dep in "${REQUIRED_DEPS[@]}"; do
+if [[ ${#ALL_DEPS[@]} -gt 0 ]]; then
+  echo "Editable dependencies for '$PROJECT_KEY':"
+  for dep in "${ALL_DEPS[@]}"; do
+    [[ -z "$dep" ]] && continue
+    dep_repo="$(get_repo "$dep")"
+    dep_path="$REPO_ROOT/$dep_repo"
+    if [[ -d "$dep_path" ]]; then
+      echo "  - $dep (editable from $dep_path)"
+    else
+      echo "  - $dep (not cloned; will use pip/pinned versions)"
+    fi
+  done
+  sleep 1
+  echo "Installing editable dependencies for '$PROJECT_KEY'"
+  for dep in "${ALL_DEPS[@]}"; do
     [[ -z "$dep" ]] && continue
     if [[ "$dep" == "$PROJECT_KEY" ]]; then
       echo "Project '$PROJECT_KEY' cannot depend on itself" >&2
       exit 1
     fi
-    install_editable_repo "$dep" "dependency" "required"
+    install_editable_repo "$dep" "dependency"
   done
 else
-  echo "No required editable dependencies listed for '$PROJECT_KEY'"
+  echo "No editable dependencies listed for '$PROJECT_KEY'"
 fi
 
-if [[ ${#OPTIONAL_DEPS[@]} -gt 0 ]]; then
-  echo "Installing optional editable dependencies for '$PROJECT_KEY' (if present)"
-  for dep in "${OPTIONAL_DEPS[@]}"; do
-    [[ -z "$dep" ]] && continue
-    if [[ "$dep" == "$PROJECT_KEY" ]]; then
-      echo "Project '$PROJECT_KEY' cannot depend on itself (optional dependency)" >&2
-      exit 1
-    fi
-    install_editable_repo "$dep" "optional dependency" "optional"
-  done
-else
-  echo "No optional editable dependencies listed for '$PROJECT_KEY'"
-fi
-
-install_editable_repo "$PROJECT_KEY" "project" "required"
+install_editable_repo "$PROJECT_KEY" "project"
 
 echo "Virtual environment ready: $VENV_PATH"
 echo "Activate with: source \"$VENV_PATH/bin/activate\""

@@ -4,10 +4,8 @@ requirements:
   - tower/requirements/requirements_dev.txt
 extras: []
 dependencies:
-  required:
-    - django-ansible-base
-    - ansible-runner
-  optional:
-    - awx_plugins
-    - awx_plugins_interfaces
-    - dispatcherd
+  - django-ansible-base
+  - ansible-runner
+  - awx_plugins
+  - awx_plugins_interfaces
+  - dispatcherd

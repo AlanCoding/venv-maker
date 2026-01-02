@@ -44,20 +44,17 @@ requirements:
   - awx/requirements/requirements.txt
 extras: []
 dependencies:
-  required:
-    - django-ansible-base
-    - ansible-runner
-  optional:
-    - awx_plugins
-    - dispatcherd
+  - django-ansible-base
+  - ansible-runner
+  - awx_plugins
+  - dispatcherd
 ```
 
 Fields:
 - `repo` (required): directory under `REPO_ROOT`.
 - `requirements` (optional): files installed with `pip install -r` before any editable installs.
 - `extras` (optional): passed to pip as `-e repo[extra1,extra2]`.
-- `dependencies.required` (optional): editable repositories that must exist; missing repos abort the run.
-- `dependencies.optional` (optional): editable repositories that are installed only if they exist locally (`dispatcherd`, `awx_plugins`, etc.). Missing repos are skipped with a note.
+- `dependencies` (optional): editable repositories that are installed if their directories exist locally (e.g., `dispatcherd`, `awx_plugins`). Missing repos are simply skipped, so you fall back to whatever version pip would normally install.
 
 Shared dependency definitions (no dedicated `make` target) live in `config/dependencies/<name>.yml` and only describe repo/extras:
 
@@ -72,13 +69,13 @@ These entries are only installed when referenced by a project’s `dependencies`
 
 Current entries:
 
-| Project | Repository | Requirement files | Extras | Required deps | Optional deps |
-|---------|------------|-------------------|--------|---------------|---------------|
-| `awx` | `awx` | `awx/requirements/requirements.txt`<br>`awx/requirements/requirements_dev.txt`<br>`awx/requirements/requirements_git.txt` | – | `django-ansible-base, ansible-runner` | `awx_plugins, awx_plugins_interfaces, dispatcherd` |
-| `tower` | `tower` | `tower/requirements/requirements.txt`<br>`tower/requirements/requirements_dev.txt` | – | `django-ansible-base, ansible-runner` | `awx_plugins, awx_plugins_interfaces, dispatcherd` |
-| `eda` | `eda-server` | – | – | `ansible-runner` | – |
-| `gateway` | `aap-gateway` | `aap-gateway/requirements/requirements.txt` | – | – | – |
-| `galaxy_ng` | `galaxy_ng` | `galaxy_ng/unittest_requirements.txt` | – | – | – |
+| Project | Repository | Requirement files | Extras | Editable deps |
+|---------|------------|-------------------|--------|---------------|
+| `awx` | `awx` | `awx/requirements/requirements.txt`<br>`awx/requirements/requirements_dev.txt`<br>`awx/requirements/requirements_git.txt` | – | `django-ansible-base, ansible-runner, awx_plugins, awx_plugins_interfaces, dispatcherd` |
+| `tower` | `tower` | `tower/requirements/requirements.txt`<br>`tower/requirements/requirements_dev.txt` | – | `django-ansible-base, ansible-runner, awx_plugins, awx_plugins_interfaces, dispatcherd` |
+| `eda` | `eda-server` | – | – | `ansible-runner` |
+| `gateway` | `aap-gateway` | `aap-gateway/requirements/requirements.txt` | – | – |
+| `galaxy_ng` | `galaxy_ng` | `galaxy_ng/unittest_requirements.txt` | – | – |
 
 Dependency-only entries:
 
@@ -97,7 +94,7 @@ To add or edit a row:
 
 ## Implementation details
 
-- `scripts/create_project_venv.sh` contains the core logic: create a clean venv, install requirement files, install editable dependencies listed in the YAML file (required ones must exist while optional ones are applied only if the repo exists), then install the selected repo editable. It intentionally avoids shared-environment hacks such as dependency sanitization or temporary builder venvs. It uses the `PYTHON` environment variable, which defaults to `PYTHON_VERSION` exported by the Makefile (`python3.11` unless overridden).
+- `scripts/create_project_venv.sh` contains the core logic: create a clean venv, install requirement files, install editable dependencies listed in the YAML file when their repos are present (otherwise they are skipped with a note), then install the selected repo editable. It intentionally avoids shared-environment hacks such as dependency sanitization or temporary builder venvs. It uses the `PYTHON` environment variable, which defaults to `PYTHON_VERSION` exported by the Makefile (`python3.11` unless overridden).
 - `scripts/list_projects.sh` powers the `make` targets by printing every project key (dependency-only entries are ignored).
 - `scripts/validate_config.sh` performs lightweight validation to catch typos, duplicate entries, and dependency references that lack definitions in either directory.
 - The `Makefile` automatically exports `REPO_ROOT`, `VENVS_DIR`, and `CONFIG_DIR`/`PROJECTS_DIR`/`DEPENDENCIES_DIR`, so all tooling shares the same settings. Add `PYTHON=python3.11` or `VENVS_DIR=$HOME/custom` in front of `make` if you need custom values.

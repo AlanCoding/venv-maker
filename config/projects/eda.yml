@@ -2,5 +2,4 @@ repo: eda-server
 requirements: []
 extras: []
 dependencies:
-  required:
-    - ansible-runner
+  - ansible-runner

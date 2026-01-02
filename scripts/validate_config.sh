@@ -50,28 +50,20 @@ for key in "${!ALL_FILE_MAP[@]}"; do
   fi
 done
 
-validate_dependencies() {
-  local project="$1"
-  local dep_type="$2"
-  local deps=()
-  mapfile -t deps < <(yq -r ".dependencies.$dep_type[]? | select(. != null)" "${PROJECT_FILE_MAP[$project]}") || true
+for project in "${!PROJECT_FILE_MAP[@]}"; do
+  mapfile -t deps < <(yq -r '.dependencies[]? | select(. != null)' "${PROJECT_FILE_MAP[$project]}") || true
   for dep in "${deps[@]}"; do
     [[ -z "$dep" ]] && continue
     if [[ "$dep" == "$project" ]]; then
-      echo "Project '$project' cannot depend on itself ($dep_type dependency)" >&2
+      echo "Project '$project' cannot depend on itself" >&2
       has_error=1
       continue
     fi
     if [[ -z "${ALL_FILE_MAP[$dep]+x}" ]]; then
-      echo "Project '$project' references unknown $dep_type dependency '$dep'" >&2
+      echo "Project '$project' references unknown dependency '$dep'" >&2
       has_error=1
     fi
   done
-}
-
-for project in "${!PROJECT_FILE_MAP[@]}"; do
-  validate_dependencies "$project" "required"
-  validate_dependencies "$project" "optional"
 done
 
 if [[ "$has_error" -eq 1 ]]; then
